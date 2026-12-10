@@ -361,26 +361,16 @@ namespace Orleans.Runtime.Messaging
             }
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void WriteString<TBufferWriter>(ref Writer<TBufferWriter> writer, string value) where TBufferWriter : IBufferWriter<byte>
-        {
-            if (value is null)
-            {
-                writer.WriteByte(1); // Equivalent to `writer.WriteVarUInt32(0);`
-                return;
-            }
-
-            var numBytes = Encoding.UTF8.GetByteCount(value);
-            writer.WriteVarUInt32((uint)numBytes + 1);
-            StringCodec.WriteRaw(ref writer, value, numBytes);
-        }
-
         private static void WriteRequestContext<TBufferWriter>(ref Writer<TBufferWriter> writer, Dictionary<string, object> value) where TBufferWriter : IBufferWriter<byte>
         {
             writer.WriteVarUInt32((uint)value.Count);
             foreach (var entry in value)
             {
-                WriteString(ref writer, entry.Key);
+                // TODO: Switch RequestContext keys to StringCodec.WriteLengthPrefixed when a new protocol version is added
+                var numBytes = Encoding.UTF8.GetByteCount(entry.Key);
+                writer.WriteVarUInt32((uint)numBytes + 1);
+                StringCodec.WriteRaw(ref writer, entry.Key, numBytes);
+
                 ObjectCodec.WriteField(ref writer, 0, entry.Value);
             }
         }

@@ -245,6 +245,19 @@ namespace Orleans.Serialization
             }
         }
 
+        internal void SerializeExceptionSPAN(ref Writer<Buffers.Adaptors.SpanBufferWriter> writer, Exception value)
+        {
+            StringCodec.WriteField(ref writer, 0, _typeConverter.Format(value.GetType()));
+            StringCodec.WriteField(ref writer, 1, value.Message);
+            StringCodec.WriteField(ref writer, 1, value.StackTrace);
+            WriteField(ref writer, 1, typeof(Exception), value.InnerException!);
+            Int32Codec.WriteField(ref writer, 1, value.HResult);
+            if (GetDataPropertyCore(value) is { } dataDictionary)
+            {
+                _dictionaryCodec.WriteField(ref writer, 1, typeof(Dictionary<object, object?>), dataDictionary);
+            }
+        }
+
         /// <inheritdoc />
         public void WriteField<TBufferWriter>(ref Writer<TBufferWriter> writer, uint fieldIdDelta, [System.Diagnostics.CodeAnalysis.AllowNull] Type expectedType, [System.Diagnostics.CodeAnalysis.AllowNull] Exception value) where TBufferWriter : IBufferWriter<byte>
         {
