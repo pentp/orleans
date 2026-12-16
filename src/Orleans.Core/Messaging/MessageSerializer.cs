@@ -366,7 +366,7 @@ namespace Orleans.Runtime.Messaging
             writer.WriteVarUInt32((uint)value.Count);
             foreach (var entry in value)
             {
-                // TODO: Switch RequestContext keys to StringCodec.WriteLengthPrefixed when a new protocol version is added
+                // Unlike StringCodec.WriteLengthPrefixed, this adds +1 to encoded length for backwards compatibility
                 var numBytes = Encoding.UTF8.GetByteCount(entry.Key);
                 writer.WriteVarUInt32((uint)numBytes + 1);
                 StringCodec.WriteRaw(ref writer, entry.Key, numBytes);

@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Unicode;
 using Orleans.Serialization.Buffers;
+using Orleans.Serialization.Utilities;
 using Orleans.Serialization.WireProtocol;
 
 namespace Orleans.Serialization.Codecs
@@ -120,44 +121,27 @@ namespace Orleans.Serialization.Codecs
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static void WriteLengthPrefixed<TBufferWriter>(ref Writer<TBufferWriter> writer, string value) where TBufferWriter : IBufferWriter<byte>
         {
-#if NET
-            // At most three UTF-8 bytes per UTF-16 code unit means 42 units always fit a one-byte length prefix.
-            var destination = writer.WritableSpan;
-            if (value.Length <= 42)
+            if (value.Length < (uint.MaxValue >> 4) / 3)
             {
-                if (destination.Length > value.Length * 3)
-                {
-                    var numBytes = Encoding.UTF8.GetBytes(value, destination[1..]);
-                    destination[0] = (byte)(((uint)numBytes << 1) + 1);
-                    writer.AdvanceSpan(numBytes + 1);
-                    return;
-                }
-            }
-            else
-            {
+                var destination = writer.WritableSpan;
                 var prefix = (int)((uint)BitOperations.Log2((uint)value.Length * 3) / 7);
-                if ((uint)destination.Length > (uint)(prefix + value.Length * 3))
+                if (destination.Length > (value.Length * 3 + prefix | 3))
                 {
-                    Unsafe.As<byte, ulong>(ref MemoryMarshal.GetReference(destination)) = 0;
+                    Unsafe.As<byte, uint>(ref MemoryMarshal.GetReference(destination)) = 0;
                     var numBytes = Encoding.UTF8.GetBytes(value, destination[(prefix + 1)..]);
-                    Unsafe.As<byte, ulong>(ref MemoryMarshal.GetReference(destination)) |= (ulong)(((uint)numBytes << 1) + 1) << prefix;
-                    writer.AdvanceSpan(prefix + 1 + numBytes);
+                    Unsafe.As<byte, uint>(ref MemoryMarshal.GetReference(destination)) |= (((uint)numBytes << 1) + 1) << prefix;
+                    writer.AdvanceSpan(numBytes + 1 + prefix);
                     return;
                 }
             }
 
             WriteLengthPrefixedSlow(ref writer, value);
-#else
-            var byteCount = Encoding.UTF8.GetByteCount(value);
-            writer.WriteVarUInt32((uint)byteCount);
-            WriteRaw(ref writer, value, byteCount);
-#endif
         }
 
-#if NET
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void WriteLengthPrefixedSlow<TBufferWriter>(ref Writer<TBufferWriter> writer, string value) where TBufferWriter : IBufferWriter<byte>
         {
+#if NET
             var minLength = Math.Min(sizeof(ulong) + value.Length, Writer<TBufferWriter>.MaxMultiSegmentSizeHint);
             if (writer.WritableSpan.Length < minLength)
             {
@@ -195,8 +179,12 @@ namespace Orleans.Serialization.Codecs
                 remainingBytes -= bytesWritten;
                 input = input[charsUsed..];
             }
-        }
+#else
+            var byteCount = Encoding.UTF8.GetByteCount(value);
+            writer.WriteVarUInt32((uint)byteCount);
+            WriteRaw(ref writer, value, byteCount);
 #endif
+        }
 
         /// <summary>
         /// Writes the raw string content.
